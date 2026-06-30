@@ -1,6 +1,7 @@
 import { FormEvent, useMemo, useState } from "react";
 
 type RecommendationCategory = "hotels" | "routes" | "restaurants" | "attractions";
+type TripStyle = "relaxed" | "balanced" | "packed";
 
 interface RecommendationItem {
   id: string;
@@ -22,6 +23,7 @@ interface TripPlanResponse {
   tripId: string;
   origin: string;
   destination: string;
+  tripStyle: TripStyle;
   durationDays: number;
   summary: string;
   estimatedBudget: {
@@ -44,12 +46,36 @@ interface TripFormState {
   startDate: string;
   endDate: string;
   budget: number;
+  tripStyle: TripStyle;
   interests: string[];
 }
 
 const tripApiBaseUrl = import.meta.env.VITE_TRIP_API_BASE_URL ?? "http://localhost:3000";
 
 const interestOptions = ["food", "culture", "views", "shopping", "art", "history", "nightlife", "parks"];
+const tripStyleOptions: { value: TripStyle; label: string; description: string }[] = [
+  {
+    value: "relaxed",
+    label: "Relaxed",
+    description: "Calmer days with easy pacing and low-friction stops."
+  },
+  {
+    value: "balanced",
+    label: "Balanced",
+    description: "A steady mix of headline sights, food, and downtime."
+  },
+  {
+    value: "packed",
+    label: "Packed",
+    description: "High-energy routes with more landmarks and evening options."
+  }
+];
+
+const tripStyleLabels: Record<TripStyle, string> = {
+  relaxed: "Relaxed",
+  balanced: "Balanced",
+  packed: "Packed"
+};
 
 const categoryLabels: Record<RecommendationCategory, string> = {
   hotels: "Hotels",
@@ -71,8 +97,13 @@ const initialFormState: TripFormState = {
   startDate: "2026-09-10",
   endDate: "2026-09-17",
   budget: 2500,
+  tripStyle: "balanced",
   interests: ["food", "culture"]
 };
+
+function normalizeTripStyle(value: unknown): TripStyle {
+  return value === "relaxed" || value === "packed" || value === "balanced" ? value : "balanced";
+}
 
 function formatCurrency(value: number): string {
   return new Intl.NumberFormat("en-US", {
@@ -110,21 +141,28 @@ function App() {
     event.preventDefault();
     setIsLoading(true);
     setError(null);
+    const submittedFormState = {
+      ...formState,
+      tripStyle: normalizeTripStyle(formState.tripStyle)
+    };
 
     try {
       const response = await fetch(`${tripApiBaseUrl}/api/trips/plan`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formState)
+        body: JSON.stringify(submittedFormState)
       });
 
-      const payload = await response.json();
+      const payload = await response.json() as Partial<TripPlanResponse> & { message?: string; error?: string };
 
       if (!response.ok) {
         throw new Error(payload.message ?? payload.error ?? "Trip Planning API returned an error.");
       }
 
-      setTripPlan(payload as TripPlanResponse);
+      setTripPlan({
+        ...(payload as TripPlanResponse),
+        tripStyle: normalizeTripStyle(payload.tripStyle ?? submittedFormState.tripStyle)
+      });
     } catch (caughtError) {
       setError(caughtError instanceof Error ? caughtError.message : "Unable to plan trip right now.");
       setTripPlan(null);
@@ -219,6 +257,28 @@ function App() {
             </div>
           </fieldset>
 
+          <fieldset>
+            <legend>Trip style</legend>
+            <div className="trip-style-list">
+              {tripStyleOptions.map((option) => (
+                <label
+                  className={formState.tripStyle === option.value ? "trip-style-option selected" : "trip-style-option"}
+                  key={option.value}
+                >
+                  <input
+                    checked={formState.tripStyle === option.value}
+                    name="tripStyle"
+                    onChange={() => updateField("tripStyle", option.value)}
+                    type="radio"
+                    value={option.value}
+                  />
+                  <span>{option.label}</span>
+                  <small>{option.description}</small>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+
           <button className="submit-button" disabled={isLoading} type="submit">
             {isLoading ? "Planning route…" : "Plan demo trip"}
           </button>
@@ -232,7 +292,8 @@ function App() {
               <p className="eyebrow">Ready when services are</p>
               <h2>{formState.origin} → {formState.destination}</h2>
               <p>
-                Submit a request to see a generated itinerary tuned for {selectedInterestText}. Start Repo 3, then Repo 2, then this UI.
+                Submit a request to see a {tripStyleLabels[formState.tripStyle].toLowerCase()} itinerary tuned for {selectedInterestText}.
+                Start Repo 3, then Repo 2, then this UI.
               </p>
             </div>
           ) : (
@@ -240,6 +301,7 @@ function App() {
               <div className="result-header">
                 <p className="eyebrow">Trip ID {tripPlan.tripId}</p>
                 <h2>{tripPlan.origin} → {tripPlan.destination}</h2>
+                <span className="trip-style-badge">{tripStyleLabels[tripPlan.tripStyle]} style</span>
                 <p>{tripPlan.summary}</p>
               </div>
 
